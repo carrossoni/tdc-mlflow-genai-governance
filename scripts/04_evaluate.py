@@ -240,12 +240,16 @@ def load_data():
 
 def run_one(version: str):
     prompt = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}[version]
+    # Load via registry alias so every eval trace gets the exact prompt
+    # version linked (mlflow.linkedPrompts); fall back to inline templates.
+    alias = {"v1": "baseline", "v2": "production"}[version]
+    prompt_uri = f"prompts:/{config.PROMPT_NAME}@{alias}"
     data = load_data()
-    print(f"\n=== Avaliando prompt {version} ===")
+    print(f"\n=== Avaliando prompt {version} ({prompt_uri}) ===")
 
-    def predict_fn(question: str, _prompt=prompt) -> str:
+    def predict_fn(question: str, _prompt=prompt, _uri=prompt_uri) -> str:
         try:
-            return run_agent(question, system_prompt=_prompt)
+            return run_agent(question, system_prompt=_prompt, prompt_uri=_uri)
         except Exception as exc:  # never crash the harness on one bad row
             return f"[erro do agente] {exc}"
 

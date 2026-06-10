@@ -32,11 +32,17 @@ def get_llm():
 def run_agent(
     question: str,
     system_prompt: str | None = None,
+    prompt_uri: str | None = None,
     user_id: str | None = None,
     session_id: str | None = None,
     tags: dict[str, str] | None = None,
 ) -> str:
-    """Answer a customer question, calling tools/RAG as needed."""
+    """Answer a customer question, calling tools/RAG as needed.
+
+    Pass `prompt_uri` (e.g. "prompts:/catalog.schema.name@production") to load
+    the system prompt from the Prompt Registry — loading it inside the trace
+    links the exact prompt version to the trace (mlflow.linkedPrompts).
+    """
     metadata = {}
     if user_id:
         metadata["mlflow.trace.user"] = user_id
@@ -45,6 +51,11 @@ def run_agent(
     if metadata or tags:
         mlflow.update_current_trace(metadata=metadata or None, tags=tags)
 
+    if prompt_uri:
+        try:
+            system_prompt = mlflow.genai.load_prompt(prompt_uri).template
+        except Exception:
+            print(f"[agent] could not load '{prompt_uri}', falling back to inline prompt")
     system_prompt = system_prompt or load_system_prompt()
     llm = get_llm().bind_tools(TOOLS)
     messages = [SystemMessage(content=system_prompt), HumanMessage(content=question)]

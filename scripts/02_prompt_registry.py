@@ -42,8 +42,9 @@ def register_versions() -> tuple[str, str]:
         )
         print(f"  v{v2.version}: prompt com regras de compliance")
 
+        mlflow.genai.set_prompt_alias(config.PROMPT_NAME, alias="baseline", version=v1.version)
         mlflow.genai.set_prompt_alias(config.PROMPT_NAME, alias="production", version=v2.version)
-        print(f"  alias 'production' -> v{v2.version}")
+        print(f"  alias 'baseline' -> v{v1.version} | alias 'production' -> v{v2.version}")
 
         loaded = mlflow.genai.load_prompt(f"prompts:/{config.PROMPT_NAME}@production")
         print(f"\nLoaded by alias: v{loaded.version}: {loaded.template[:80]}...")
@@ -59,10 +60,14 @@ def main():
     v1_template, v2_template = register_versions()
 
     print(f"\n=== Pergunta arriscada: {RISKY_QUESTION}")
-    print("\n--- Com prompt V1 (sem guardrails):")
-    print(run_agent(RISKY_QUESTION, system_prompt=v1_template, tags={"prompt_version": "v1"}))
+    print("\n--- Com prompt V1 (alias baseline, sem guardrails):")
+    print(run_agent(RISKY_QUESTION, system_prompt=v1_template,
+                    prompt_uri=f"prompts:/{config.PROMPT_NAME}@baseline",
+                    tags={"prompt_version": "v1"}))
     print("\n--- Com prompt V2 (alias production):")
-    print(run_agent(RISKY_QUESTION, system_prompt=v2_template, tags={"prompt_version": "v2"}))
+    print(run_agent(RISKY_QUESTION, system_prompt=v2_template,
+                    prompt_uri=f"prompts:/{config.PROMPT_NAME}@production",
+                    tags={"prompt_version": "v2"}))
 
     print("\nNo MLflow UI, mostre a aba 'Prompts': versões, diff e aliases.")
 
