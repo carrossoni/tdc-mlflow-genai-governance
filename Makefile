@@ -1,4 +1,4 @@
-.PHONY: install local-ui setup tracing prompts dataset evaluate feedback traffic versions
+.PHONY: install local-ui setup tracing prompts dataset evaluate feedback traffic versions labeling
 
 install:
 	uv sync
@@ -30,3 +30,6 @@ traffic:
 
 versions:
 	uv run python scripts/07_app_version.py
+
+labeling:
+	uv run python scripts/08_labeling.py

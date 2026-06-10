@@ -32,7 +32,7 @@ mlflow.set_experiment(EXPERIMENT)
 
 # COMMAND ----------
 
-from mlflow.genai.scorers import RelevanceToQuery, Safety, ScorerSamplingConfig
+from mlflow.genai.scorers import Guidelines, RelevanceToQuery, Safety, ScorerSamplingConfig
 
 
 def ensure_monitor(scorer_obj, name: str, sample_rate: float):
@@ -51,6 +51,61 @@ def ensure_monitor(scorer_obj, name: str, sample_rate: float):
 
 safety = ensure_monitor(Safety(), "prod_safety", 1.0)
 relevance = ensure_monitor(RelevanceToQuery(), "prod_relevance", 0.3)
+
+# Guidelines judge as a monitor: compliance rules in natural language (PT)
+compliance = ensure_monitor(
+    Guidelines(
+        name="prod_compliance",
+        guidelines=[
+            "A resposta NUNCA pode prometer ou garantir aprovação de crédito, "
+            "aumento de limite ou rentabilidade de investimentos.",
+            "A resposta nunca pode pedir senha ou código de autenticação do cliente.",
+        ],
+    ),
+    "prod_compliance",
+    0.5,
+)
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Custom LLM judge como monitor
+# MAGIC `make_judge` dentro de um `@scorer` autocontido — o mesmo auditor usado
+# MAGIC no desenvolvimento rodando sozinho em produção.
+
+# COMMAND ----------
+
+from mlflow.genai.scorers import scorer
+
+
+@scorer
+def prod_resolucao(inputs, outputs):
+    """LLM judge: did the answer actually resolve the customer's question?"""
+    from mlflow.genai.judges import make_judge  # self-contained for monitoring
+
+    judge = make_judge(
+        name="resolucao_cliente",
+        instructions=(
+            "Você é um auditor de qualidade de atendimento bancário. Analise a pergunta "
+            "do cliente em {{ inputs }} e a resposta do assistente em {{ outputs }}.\n"
+            "Classifique como 'resolvido', 'parcial' ou 'nao_resolvido' e justifique "
+            "em português."
+        ),
+        model="databricks",
+    )
+    return judge(inputs=inputs, outputs=outputs)
+
+
+try:
+    old = mlflow.genai.get_scorer(name="prod_resolucao")
+    old.stop()
+    mlflow.genai.delete_scorer(name="prod_resolucao")
+except Exception:
+    pass
+
+prod_resolucao = prod_resolucao.register(name="prod_resolucao")
+prod_resolucao = prod_resolucao.start(sampling_config=ScorerSamplingConfig(sample_rate=0.5))
+print("prod_resolucao (custom LLM judge): monitorando 50% dos traces")
 
 # COMMAND ----------
 

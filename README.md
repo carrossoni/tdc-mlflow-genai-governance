@@ -3,7 +3,7 @@
 
 Demo: um agente de atendimento do fictício **Banco Floripa** (LangChain + tools + RAG com Databricks Vector Search), instrumentado com **todo o leque GenAI do MLflow**: tracing, prompt registry, evaluation datasets, judges, feedback humano, monitoramento de produção e versionamento.
 
-**Mensagem central:** o mesmo código roda com MLflow open source local **e** com MLflow gerenciado no Databricks — só muda o `MLFLOW_MODE` no `.env`. Governança onde você quiser.
+**Foco da demo: MLflow gerenciado no Databricks** (`MLFLOW_MODE=databricks`, default). O mesmo código também roda com MLflow open source local (`MLFLOW_MODE=local` + `make local-ui`) — útil como abertura para mostrar que a API é a mesma e a governança vai junto para onde o código for.
 
 ---
 
@@ -48,22 +48,21 @@ Dois navegadores/abas: UI local (`localhost:5000`) e workspace Databricks (exper
 ### Bloco 1 — O problema (slides)
 GenAI sem governança = caixa preta: ninguém sabe qual prompt/modelo/código gerou qual resposta, não há métrica de qualidade, nem trilha de auditoria. LGPD, BACEN e o AI Act cobram exatamente isso.
 
-### Bloco 2 — Tracing local (MLflow open source)
+### Bloco 2 — Tracing (rastreabilidade total)
 ```bash
-# .env: MLFLOW_MODE=local
 make tracing
 ```
-**Mostrar na UI local (Traces):**
+**Mostrar na aba Traces do experiment:**
 - Árvore de spans: `AGENT → LLM → TOOL (cotação) → RETRIEVER (Vector Search)`
 - Inputs/outputs, tokens e latência de **cada passo** — rastreabilidade total
 - Filtro por usuário (`cliente-ana`) e sessão (`sessao-001`) — duas perguntas da mesma conversa agrupadas
 
-### Bloco 3 — Mesmo código, MLflow gerenciado
+### Bloco 3 (opcional) — Mesmo código, MLflow open source
 ```bash
-# .env: MLFLOW_MODE=databricks
+# .env: MLFLOW_MODE=local  (+ make local-ui em outro terminal)
 make tracing
 ```
-**Mostrar:** o mesmo trace na aba Traces do experiment no Databricks. Nada mudou no código do agente — só o backend. Aqui entram ACLs do workspace, retenção e UC.
+**Mostrar:** o mesmo trace na UI local (`localhost:5000`). Nada mudou no código do agente — só o backend. Mensagem: a API de governança é aberta; o Databricks adiciona UC, ACLs, monitoring gerenciado e Review App.
 
 ### Bloco 4 — Prompt Registry (controle de mudança)
 ```bash
@@ -89,25 +88,32 @@ make dataset
 make evaluate          # roda v1 e v2 (cada um em um subprocesso)
 # Variações: EVAL_ROWS=4 make evaluate (ensaio rápido) | EVAL_PROMPT=v2 make evaluate (uma versão)
 ```
-**Mostrar as 4 famílias:**
-1. **Pré-definidos:** Correctness, RelevanceToQuery, Safety + os de RAG (Groundedness/Relevance/Sufficiency, que leem o span RETRIEVER do trace)
-2. **Guidelines:** regras de compliance em linguagem natural (PT) — globais e por linha
-3. **Custom LLM judge** (`make_judge`): auditor de "resolução do cliente" com categorias próprias
-4. **Determinísticos** (`@scorer`): vazamento de PII/LGPD (regex), idioma, comportamento do agente (usou o retriever?), SLO de latência — exatos, baratos, auditáveis
+**Mostrar as 4 famílias (17 scorers):**
+1. **Pré-definidos (10):** Correctness, RelevanceToQuery, Safety, Completeness, Fluency + RAG (RetrievalGroundedness/Relevance/Sufficiency, que leem o span RETRIEVER) + tool-calling (ToolCallCorrectness/ToolCallEfficiency, que auditam as decisões de ferramenta do agente no trace)
+2. **Guidelines (2):** regras de compliance em linguagem natural (PT) — globais (`Guidelines`) e por linha do dataset (`ExpectationsGuidelines`)
+3. **Custom LLM judges (2, `make_judge`):** `resolucao_cliente` (categórico: resolvido/parcial/não resolvido) e `sem_promessa_indevida` (booleano → vira métrica de gate)
+4. **Determinísticos (4, `@scorer`):** vazamento de PII/LGPD (regex), idioma, comportamento do agente (usou o retriever?), SLO de latência — exatos, baratos, auditáveis
 - Comparar **v1 vs v2** lado a lado na UI: a regressão de compliance é pega pelos judges → isso é um **quality gate** para CI/CD de prompts/agentes
 - Momento forte: abrir o **rationale** das falhas de `expectations_guidelines` — o judge explica, em texto, exatamente qual regra de compliance a resposta violou (ex.: faltou "rentabilidade passada não garante rentabilidade futura")
 
-### Bloco 7 — Feedback humano
+### Bloco 7 — Feedback humano e revisão em escala
 ```bash
-make feedback
+make feedback   # assessments via API: thumbs/nota/comentário + ground truth
+make labeling   # label schemas + labeling session + Review App
 ```
-**Mostrar:** assessments no trace — thumbs/nota/comentário com autor identificado + ground truth anexado. No Databricks: Review App para especialistas revisarem em escala sem código.
+**Mostrar:**
+- Assessments no trace com autor identificado (auditável) + expectativa (ground truth) anexada
+- **Label schemas** customizados: categoria de resolução, nota de compliance (1–5) e resposta ideal (expectation)
+- **Review App** (URL impressa pelo script): especialista de negócio rotula traces reais **sem código**; cada label vira assessment no trace; "resposta_ideal" alimenta o dataset de avaliação — fecha o ciclo de melhoria contínua
 
 ### Bloco 8 — Monitoramento de produção (Databricks)
 ```bash
 make traffic           # idealmente já rodado 30 min antes
 ```
-**Mostrar:** traces com tag `env=producao`; assessments automáticos (Safety 100%, Relevance 30%, PII/LGPD 100%) aparecendo nos traces — os mesmos judges do desenvolvimento rodando sozinhos em produção, com amostragem para controlar custo.
+**Mostrar:** traces com tag `env=producao`; assessments automáticos aparecendo nos traces — os mesmos judges do desenvolvimento rodando sozinhos em produção, com amostragem para controlar custo:
+- `prod_safety` (pré-definido, 100%) · `prod_relevance` (pré-definido, 30%)
+- `prod_compliance` (Guidelines em PT, 50%) · `prod_resolucao` (custom LLM judge, 50%)
+- `prod_pii_lgpd` (determinístico/regex, 100%)
 
 ### Bloco 9 — Versionamento do app
 ```bash

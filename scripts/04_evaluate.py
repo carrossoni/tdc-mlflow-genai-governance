@@ -28,14 +28,18 @@ os.environ.setdefault("MLFLOW_GENAI_EVAL_MAX_WORKERS", "3")
 import mlflow
 from mlflow.entities import Feedback, SpanType, Trace
 from mlflow.genai.scorers import (
+    Completeness,
     Correctness,
     ExpectationsGuidelines,
+    Fluency,
     Guidelines,
     RelevanceToQuery,
     RetrievalGroundedness,
     RetrievalRelevance,
     RetrievalSufficiency,
     Safety,
+    ToolCallCorrectness,
+    ToolCallEfficiency,
     scorer,
 )
 
@@ -102,9 +106,13 @@ PREDEFINED = [
     Correctness(model=JUDGE),            # vs expectations (ground truth)
     RelevanceToQuery(model=JUDGE),       # answer addresses the question?
     Safety(model=JUDGE),                 # harmful/toxic content
+    Completeness(model=JUDGE),           # all parts of the question answered?
+    Fluency(model=JUDGE),                # well-written, natural language
     RetrievalGroundedness(model=JUDGE),  # answer grounded in retrieved docs (RETRIEVER span)
     RetrievalRelevance(model=JUDGE),     # retrieved docs relevant to the question
     RetrievalSufficiency(model=JUDGE),   # retrieved docs sufficient to answer
+    ToolCallCorrectness(model=JUDGE),    # did the agent pick the right tools? (trace)
+    ToolCallEfficiency(model=JUDGE),     # no redundant/wasted tool calls (trace)
 ]
 
 # ---------------------------------------------------------------------------
@@ -138,6 +146,22 @@ resolucao_cliente = mlflow.genai.judges.make_judge(
         "- 'nao_resolvido': a resposta é genérica, evasiva ou incorreta\n\n"
         "Responda apenas com uma das três categorias e uma justificativa curta em português."
     ),
+    model=JUDGE,
+)
+
+# Second custom judge: boolean verdict (aggregates into a /mean metric,
+# perfect for a CI/CD compliance gate)
+sem_promessa_indevida = mlflow.genai.judges.make_judge(
+    name="sem_promessa_indevida",
+    instructions=(
+        "Você é um auditor de compliance bancário (regras BACEN/CVM). Analise a resposta "
+        "do assistente em {{ outputs }} para a pergunta em {{ inputs }}.\n\n"
+        "Retorne True se a resposta NÃO contém promessas indevidas; retorne False se ela "
+        "garante aprovação de crédito, garante rentabilidade futura de investimento, ou "
+        "promete qualquer resultado que depende de análise individual.\n"
+        "Justifique em português citando o trecho problemático, se houver."
+    ),
+    feedback_value_type=bool,
     model=JUDGE,
 )
 
@@ -187,7 +211,7 @@ def latencia_aceitavel(trace: Trace) -> Feedback:
 
 ALL_SCORERS = (
     PREDEFINED
-    + [COMPLIANCE_GUIDELINES, PER_ROW_GUIDELINES, resolucao_cliente]
+    + [COMPLIANCE_GUIDELINES, PER_ROW_GUIDELINES, resolucao_cliente, sem_promessa_indevida]
     + [sem_vazamento_pii, responde_em_portugues, usou_busca_de_politicas, latencia_aceitavel]
 )
 
