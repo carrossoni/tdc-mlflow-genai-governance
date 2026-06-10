@@ -38,3 +38,16 @@ experiment = mlflow.set_experiment(
 )
 print(f"New UC-backed experiment: {experiment.experiment_id}")
 print(f"Trace tables: {config.UC_CATALOG}.{config.UC_SCHEMA}.governanca_otel_*")
+
+# The monitoring metrics job needs a SQL warehouse to query UC-stored traces
+warehouse_id = (config.REPO_ROOT / ".env").read_text().split(
+    "MLFLOW_TRACING_SQL_WAREHOUSE_ID="
+)[-1].splitlines()[0].strip()
+if warehouse_id and "<" not in warehouse_id:
+    client.set_experiment_tag(
+        experiment.experiment_id, "mlflow.monitoring.sqlWarehouseId", warehouse_id
+    )
+    print(f"Monitoring SQL warehouse tag set: {warehouse_id}")
+else:
+    print("WARNING: set MLFLOW_TRACING_SQL_WAREHOUSE_ID in .env and tag the "
+          "experiment with mlflow.monitoring.sqlWarehouseId, or monitoring will fail.")

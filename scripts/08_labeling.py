@@ -23,6 +23,13 @@ REVIEWER = "lucas.rampimdesouza@databricks.com"
 
 
 def main():
+    # 0) Remove a previous session first — schemas referenced by a session
+    # cannot be overwritten
+    for existing in labeling.get_labeling_sessions():
+        if existing.name == SESSION_NAME:
+            print(f"Removendo sessão anterior '{SESSION_NAME}' ...")
+            labeling.delete_labeling_session(existing)
+
     # 1) Label schemas: o formulário que o especialista preenche
     print("Criando label schemas ...")
     label_schemas.create_label_schema(
@@ -56,11 +63,6 @@ def main():
     print("  - resolucao_humana (categórico) / nota_compliance (numérico) / resposta_ideal (expectation)")
 
     # 2) Labeling session com os traces de produção mais sensíveis
-    for existing in labeling.get_labeling_sessions():
-        if existing.name == SESSION_NAME:
-            print(f"Removendo sessão anterior '{SESSION_NAME}' ...")
-            labeling.delete_labeling_session(existing)
-
     session = labeling.create_labeling_session(
         name=SESSION_NAME,
         assigned_users=[REVIEWER],

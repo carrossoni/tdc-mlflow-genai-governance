@@ -16,7 +16,8 @@ uv sync
 # 2. Credenciais (OAuth via browser, uma vez)
 databricks auth login --host https://fevm-demo-mlflow-ai.cloud.databricks.com --profile FEVM-MLFLOW
 
-# 3. Config
+# 3. Config (preencha MLFLOW_TRACING_SQL_WAREHOUSE_ID com um warehouse do
+#    workspace — obrigatório porque os traces ficam em tabelas UC)
 cp .env.example .env
 
 # 4. Recursos Databricks (schema UC tdc_demo no catálogo demo_mlflow_ai_catalog,
