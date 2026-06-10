@@ -3,9 +3,7 @@ interesting (TOOL spans) and to demo deterministic governance checks.
 Tool names/descriptions are in Portuguese because the LLM sees them.
 """
 
-import mlflow
 from langchain_core.tools import tool
-from mlflow.entities import SpanType
 
 FAKE_RATES = {
     "USD": {"compra": 5.12, "venda": 5.31},
@@ -27,7 +25,6 @@ FAKE_PACKAGES = {
 
 
 @tool
-@mlflow.trace(span_type=SpanType.TOOL)
 def consultar_cotacao(moeda: str) -> str:
     """Consulta a cotação atual de compra e venda de uma moeda estrangeira (USD, EUR ou GBP) em reais."""
     rate = FAKE_RATES.get(moeda.upper())
@@ -40,7 +37,6 @@ def consultar_cotacao(moeda: str) -> str:
 
 
 @tool
-@mlflow.trace(span_type=SpanType.TOOL)
 def consultar_status_cartao(id_cliente: str) -> str:
     """Consulta o status do cartão de crédito de um cliente pelo ID do cliente (ex: 1001)."""
     card = FAKE_CARDS.get(id_cliente)
@@ -53,7 +49,6 @@ def consultar_status_cartao(id_cliente: str) -> str:
 
 
 @tool
-@mlflow.trace(span_type=SpanType.TOOL)
 def consultar_pacote_conta(pacote: str) -> str:
     """Consulta mensalidade e franquias de um pacote de conta corrente (essencial, conforto ou premium)."""
     pkg = FAKE_PACKAGES.get(pacote.lower())

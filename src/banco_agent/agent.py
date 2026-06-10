@@ -62,5 +62,12 @@ def run_agent(
 
 
 def predict_fn(question: str) -> str:
-    """Entry point used by mlflow.genai.evaluate()."""
-    return run_agent(question)
+    """Entry point used by mlflow.genai.evaluate().
+
+    Never raises: a transient LLM/tool failure becomes a visible answer
+    (and a trace) instead of crashing the whole evaluation run.
+    """
+    try:
+        return run_agent(question)
+    except Exception as exc:  # noqa: BLE001
+        return f"[erro do agente] {exc}"

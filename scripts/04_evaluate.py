@@ -18,6 +18,13 @@ Tip:  EVAL_PROMPT=v1 (default: both) and EVAL_ROWS=4 to speed up rehearsals.
 import os
 import re
 
+# Synchronous trace logging: the eval harness reads each trace right after
+# predict_fn returns; async export can race with it ('trace is None' crash).
+os.environ.setdefault("MLFLOW_ENABLE_ASYNC_TRACE_LOGGING", "false")
+# Throttle concurrency: 10 parallel agent runs hit FMAPI rate limits, and a
+# failed predict crashes the harness in _get_new_expectations (trace=None).
+os.environ.setdefault("MLFLOW_GENAI_EVAL_MAX_WORKERS", "3")
+
 import mlflow
 from mlflow.entities import Feedback, SpanType, Trace
 from mlflow.genai.scorers import (
@@ -35,6 +42,33 @@ from mlflow.genai.scorers import (
 from banco_agent import config
 
 config.setup_mlflow()
+
+# Workaround for an MLflow 3.13 harness bug: when the trace exporter defers a
+# trace (open background spans) the eval_request_id mapping isn't registered
+# yet, get_trace() returns None and _get_new_expectations crashes the whole
+# run. Guard it so a single degraded row can't kill the live demo.
+from mlflow.genai.evaluation import harness as _harness  # noqa: E402
+
+_orig_get_new_expectations = _harness._get_new_expectations
+
+
+def _safe_get_new_expectations(eval_item, *args, **kwargs):
+    if getattr(eval_item, "trace", None) is None:
+        return []
+    return _orig_get_new_expectations(eval_item, *args, **kwargs)
+
+
+_harness._get_new_expectations = _safe_get_new_expectations
+
+_orig_batch_link = _harness.batch_link_traces_to_run
+
+
+def _safe_batch_link(run_id, eval_results, *args, **kwargs):
+    eval_results = [r for r in eval_results if getattr(r.eval_item, "trace", None) is not None]
+    return _orig_batch_link(run_id=run_id, eval_results=eval_results, *args, **kwargs)
+
+
+_harness.batch_link_traces_to_run = _safe_batch_link
 
 from banco_agent.agent import run_agent  # noqa: E402
 from banco_agent.prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2  # noqa: E402
@@ -147,8 +181,13 @@ def load_data():
     rows = int(os.getenv("EVAL_ROWS", "0"))
     dataset = mlflow.genai.datasets.get_dataset(name=DATASET_NAME)
     df = dataset.to_df()
-    # Keep only curated records (trace-merged rows may lack expectations)
-    df = df[df["expectations"].notna()]
+    # Keep only curated records: trace-merged rows carry extra input keys
+    # (user_id, tags, ...) that don't match predict_fn(question) and would
+    # crash the harness; they also lack curated expectations.
+    df = df[
+        df["inputs"].apply(lambda i: isinstance(i, dict) and set(i) == {"question"})
+        & df["expectations"].apply(lambda e: isinstance(e, dict) and "expected_facts" in e)
+    ]
     if rows:
         df = df.head(rows)
     print(f"Evaluating {len(df)} records from dataset '{DATASET_NAME}'")
@@ -166,7 +205,10 @@ def main():
         print(f"\n=== Avaliando prompt {version} ===")
 
         def predict_fn(question: str, _prompt=prompt) -> str:
-            return run_agent(question, system_prompt=_prompt)
+            try:
+                return run_agent(question, system_prompt=_prompt)
+            except Exception as exc:  # never crash the harness on one bad row
+                return f"[erro do agente] {exc}"
 
         results[version] = mlflow.genai.evaluate(
             data=data,
