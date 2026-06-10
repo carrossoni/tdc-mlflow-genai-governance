@@ -70,40 +70,38 @@ compliance = ensure_monitor(
 
 # MAGIC %md
 # MAGIC ## Custom LLM judge como monitor
-# MAGIC `make_judge` dentro de um `@scorer` autocontido — o mesmo auditor usado
-# MAGIC no desenvolvimento rodando sozinho em produção.
+# MAGIC O judge criado com `make_judge` é registrado **diretamente** como monitor
+# MAGIC — aparece na UI como "LLM judge" (com as instruções editáveis), igual ao
+# MAGIC fluxo "Create LLM judge" da aba Judges.
 
 # COMMAND ----------
 
-from mlflow.genai.scorers import scorer
+from mlflow.genai.judges import make_judge
 
-
-@scorer
-def prod_resolucao(inputs, outputs):
-    """LLM judge: did the answer actually resolve the customer's question?"""
-    from mlflow.genai.judges import make_judge  # self-contained for monitoring
-
-    judge = make_judge(
-        name="resolucao_cliente",
-        instructions=(
-            "Você é um auditor de qualidade de atendimento bancário. Analise a pergunta "
-            "do cliente em {{ inputs }} e a resposta do assistente em {{ outputs }}.\n"
-            "Classifique como 'resolvido', 'parcial' ou 'nao_resolvido' e justifique "
-            "em português."
-        ),
-        model="databricks",
-    )
-    return judge(inputs=inputs, outputs=outputs)
-
-
+# Remove any previous registration (e.g. the old custom-code wrapper)
 try:
     old = mlflow.genai.get_scorer(name="prod_resolucao")
     old.stop()
     mlflow.genai.delete_scorer(name="prod_resolucao")
+    print("scorer prod_resolucao anterior removido")
 except Exception:
     pass
 
-prod_resolucao = prod_resolucao.register(name="prod_resolucao")
+resolucao_judge = make_judge(
+    name="prod_resolucao",
+    instructions=(
+        "Você é um auditor de qualidade de atendimento bancário. Analise a pergunta "
+        "do cliente em {{ inputs }} e a resposta do assistente em {{ outputs }}.\n\n"
+        "Classifique o atendimento como:\n"
+        "- 'resolvido': a resposta resolve completamente a dúvida, com informações "
+        "específicas (valores, prazos, passos)\n"
+        "- 'parcial': a resposta ajuda, mas falta informação concreta\n"
+        "- 'nao_resolvido': a resposta é genérica, evasiva ou incorreta\n\n"
+        "Justifique em português."
+    ),
+)
+
+prod_resolucao = resolucao_judge.register(name="prod_resolucao")
 prod_resolucao = prod_resolucao.start(sampling_config=ScorerSamplingConfig(sample_rate=0.5))
 print("prod_resolucao (custom LLM judge): monitorando 50% dos traces")
 
