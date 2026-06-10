@@ -1,58 +1,51 @@
 """RAG tool backed by Databricks Vector Search (used in BOTH demo modes).
 
-Queries the index through the Databricks SDK (works with CLI OAuth profiles;
-the databricks-vectorsearch client requires PAT/SP credentials instead).
+Uses the native databricks-langchain DatabricksVectorSearch retriever, so
+LangChain autolog records the query as a RETRIEVER span returning Documents
+— the format the predefined retrieval judges (RetrievalGroundedness/
+Relevance/Sufficiency) inspect during evaluation.
 
-The search is wrapped in a RETRIEVER span returning mlflow Documents — the
-format the predefined retrieval judges (RetrievalGroundedness/Relevance/
-Sufficiency) inspect during evaluation.
+Auth note: the underlying VectorSearchClient does not read CLI OAuth
+profiles, only host+token env vars — so we mint a short-lived OAuth access
+token from the profile (no PATs involved) before building the client.
 """
 
 from functools import lru_cache
 
-import mlflow
 from langchain_core.tools import tool
-from mlflow.entities import Document, SpanType
 
 from banco_agent import config
 
 
-@lru_cache(maxsize=1)
-def _workspace_client():
+def _oauth_client_args() -> dict:
+    """Mint a short-lived OAuth access token from the CLI profile.
+
+    VectorSearchClient only understands host+token (or SP id/secret), so we
+    exchange the profile's OAuth session for a bearer token at startup.
+    """
     from databricks.sdk import WorkspaceClient
 
-    return WorkspaceClient(profile=config.PROFILE)
+    cfg = WorkspaceClient(profile=config.PROFILE).config
+    token = cfg.authenticate()["Authorization"].removeprefix("Bearer ")
+    return {"workspace_url": cfg.host, "personal_access_token": token}
 
 
-@mlflow.trace(span_type=SpanType.RETRIEVER, name="vector_search_banco_docs")
-def search_policies(query: str, k: int = 4) -> list[Document]:
-    response = _workspace_client().vector_search_indexes.query_index(
+@lru_cache(maxsize=1)
+def get_retriever(k: int = 4):
+    from databricks_langchain import DatabricksVectorSearch
+
+    vector_store = DatabricksVectorSearch(
         index_name=config.VS_INDEX_NAME,
-        columns=["id", "doc_name", "content"],
-        query_text=query,
-        num_results=k,
+        columns=["id", "doc_name"],
+        client_args=_oauth_client_args(),
     )
-    columns = [c.name for c in response.manifest.columns]
-    documents = []
-    for row in response.result.data_array or []:
-        record = dict(zip(columns, row))
-        documents.append(
-            Document(
-                page_content=record.get("content", ""),
-                metadata={
-                    "doc_uri": record.get("doc_name", ""),
-                    "doc_name": record.get("doc_name", ""),
-                },
-                id=str(record.get("id", "")),
-            )
-        )
-    return documents
+    return vector_store.as_retriever(search_kwargs={"k": k})
 
 
 @tool
 def buscar_politicas_banco(consulta: str) -> str:
     """Busca nas políticas internas do Banco Floripa (tarifas, crédito, cartões, Pix, câmbio, LGPD, segurança, investimentos). Use sempre que a pergunta envolver regras, prazos, tarifas ou políticas do banco."""
-    documents = search_policies(consulta)
+    documents = get_retriever().invoke(consulta)
     return "\n\n".join(
         f"[{d.metadata.get('doc_name', 'doc')}] {d.page_content}" for d in documents
     )

@@ -73,7 +73,7 @@ make prompts
 - No terminal: a mesma pergunta arriscada ("garante a aprovação do empréstimo?") com prompt v1 (promete!) vs v2 (compliance)
 - Na UI (aba Prompts): versões com commit message, diff entre v1 e v2, alias `production` apontando para v2 — deploy de prompt vira operação auditável, com rollback
 
-> Nota: no Databricks o Prompt Registry (UC) ainda é preview gated — se não estiver habilitado em Settings > Previews, o script usa fallback e o registry completo é demonstrado no modo local (OSS, sem gate).
+> Nota: no Databricks o Prompt Registry (UC) é preview — já habilitado neste workspace (Settings > Previews). No modo databricks o prompt vira um asset do Unity Catalog (`demo_mlflow_ai_catalog.tdc_demo.banco_floripa_system`) com ACLs e lineage; cada ensaio adiciona novas versões (e isso é parte da história de auditoria).
 
 ### Bloco 5 — Evaluation Dataset governado
 ```bash

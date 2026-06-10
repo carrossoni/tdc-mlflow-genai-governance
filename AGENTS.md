@@ -43,9 +43,9 @@ Known footguns already encoded in this repo:
 - Predefined retrieval judges (`RetrievalGroundedness` etc.) need a `RETRIEVER` span in the trace.
 - Production monitoring (`ScorerSamplingConfig`) is Databricks-only; results take ~15–20 min to appear. Registration only works from a workspace notebook (we submit it as a one-time serverless job).
 - Eval datasets in UC: max 2000 rows; each `merge_records()` creates a new version.
-- `databricks-vectorsearch` (`VectorSearchClient`, used by `DatabricksVectorSearch` in langchain) only accepts PAT/SP credentials — `retriever.py` queries the index via `databricks-sdk` (`vector_search_indexes.query_index`), which works with CLI OAuth profiles.
+- `databricks-vectorsearch` (`VectorSearchClient`, under `DatabricksVectorSearch`) only accepts host+token or SP credentials — `retriever.py` mints a short-lived OAuth bearer token from the CLI profile and passes it via `client_args` (no PATs).
 - **MLflow 3.13 harness bugs** (worked around in `scripts/04_evaluate.py`): (1) `get_trace(eval_request_id)` can race the trace exporter and return `None`, crashing `_get_new_expectations`/`batch_link_traces_to_run`; (2) a **second** `mlflow.genai.evaluate()` in the same process loses the eval-request-id mapping entirely, silently dropping every trace-based scorer — the script therefore runs each prompt version in its own subprocess. Re-test before removing when upgrading MLflow.
-- The Databricks **Prompt Registry is a gated preview** (`FEATURE_DISABLED` unless enabled in Settings > Previews / Salesforce enrollment); `02_prompt_registry.py` falls back to in-code templates. The full registry demo runs against the local OSS server.
+- The Databricks **Prompt Registry is a gated preview** — already enabled on this workspace (Settings > Previews; propagation takes a few minutes). `02_prompt_registry.py` falls back to in-code templates if it's ever disabled again. UC prompt: `demo_mlflow_ai_catalog.tdc_demo.banco_floripa_system`.
 - Evaluating traces merged into a dataset: their `inputs` carry extra keys (`user_id`, `tags`, ...) that don't match `predict_fn(question)` — filter to curated rows before `evaluate()`.
 
 ## Running the demo
