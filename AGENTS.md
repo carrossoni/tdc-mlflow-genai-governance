@@ -41,8 +41,12 @@ Known footguns already encoded in this repo:
 - `mlflow.langchain.autolog()` must be called **before** building chains/agents.
 - OSS evaluation datasets require a SQL tracking backend (the default SQLite works; `mlflow ui` over file store does not).
 - Predefined retrieval judges (`RetrievalGroundedness` etc.) need a `RETRIEVER` span in the trace.
-- Production monitoring (`ScorerSamplingConfig`) is Databricks-only; results take ~15–20 min to appear.
+- Production monitoring (`ScorerSamplingConfig`) is Databricks-only; results take ~15–20 min to appear. Registration only works from a workspace notebook (we submit it as a one-time serverless job).
 - Eval datasets in UC: max 2000 rows; each `merge_records()` creates a new version.
+- `databricks-vectorsearch` (`VectorSearchClient`, used by `DatabricksVectorSearch` in langchain) only accepts PAT/SP credentials — `retriever.py` queries the index via `databricks-sdk` (`vector_search_indexes.query_index`), which works with CLI OAuth profiles.
+- **MLflow 3.13 harness bugs** (worked around in `scripts/04_evaluate.py`): (1) `get_trace(eval_request_id)` can race the trace exporter and return `None`, crashing `_get_new_expectations`/`batch_link_traces_to_run`; (2) a **second** `mlflow.genai.evaluate()` in the same process loses the eval-request-id mapping entirely, silently dropping every trace-based scorer — the script therefore runs each prompt version in its own subprocess. Re-test before removing when upgrading MLflow.
+- The Databricks **Prompt Registry is a gated preview** (`FEATURE_DISABLED` unless enabled in Settings > Previews / Salesforce enrollment); `02_prompt_registry.py` falls back to in-code templates. The full registry demo runs against the local OSS server.
+- Evaluating traces merged into a dataset: their `inputs` carry extra keys (`user_id`, `tags`, ...) that don't match `predict_fn(question)` — filter to curated rows before `evaluate()`.
 
 ## Running the demo
 

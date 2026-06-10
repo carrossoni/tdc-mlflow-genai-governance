@@ -43,11 +43,31 @@ from banco_agent import config
 
 config.setup_mlflow()
 
-# Workaround for an MLflow 3.13 harness bug: when the trace exporter defers a
-# trace (open background spans) the eval_request_id mapping isn't registered
-# yet, get_trace() returns None and _get_new_expectations crashes the whole
-# run. Guard it so a single degraded row can't kill the live demo.
+# Workaround for an MLflow 3.13 harness race: get_trace(eval_request_id) can
+# return None right after predict (the exporter hasn't registered the request
+# id mapping yet), which crashes the harness and silently drops trace-based
+# scorers. Heal it: retry with flush after predict, and guard the two crash
+# sites so a single degraded row can't kill the live demo.
+import time  # noqa: E402
+
 from mlflow.genai.evaluation import harness as _harness  # noqa: E402
+
+_orig_run_predict = _harness._run_predict
+
+
+def _run_predict_with_trace_retry(eval_item, *args, **kwargs):
+    result = _orig_run_predict(eval_item, *args, **kwargs)
+    if getattr(eval_item, "trace", None) is None and eval_item.error_message is None:
+        for _ in range(10):
+            time.sleep(0.5)
+            trace_id = mlflow.get_last_active_trace_id(thread_local=True)
+            if trace_id and (trace := mlflow.get_trace(trace_id, silent=True, flush=True)):
+                eval_item.trace = trace
+                break
+    return result
+
+
+_harness._run_predict = _run_predict_with_trace_retry
 
 _orig_get_new_expectations = _harness._get_new_expectations
 
@@ -194,33 +214,43 @@ def load_data():
     return df
 
 
-def main():
+def run_one(version: str):
+    prompt = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}[version]
     data = load_data()
+    print(f"\n=== Avaliando prompt {version} ===")
+
+    def predict_fn(question: str, _prompt=prompt) -> str:
+        try:
+            return run_agent(question, system_prompt=_prompt)
+        except Exception as exc:  # never crash the harness on one bad row
+            return f"[erro do agente] {exc}"
+
+    result = mlflow.genai.evaluate(data=data, predict_fn=predict_fn, scorers=ALL_SCORERS)
+
+    print(f"\nPrompt {version}:")
+    for metric, value in sorted(result.metrics.items()):
+        print(f"  {metric}: {value}")
+
+
+def main():
     which = os.getenv("EVAL_PROMPT", "both")
+    if which in ("v1", "v2"):
+        run_one(which)
+        return
 
-    results = {}
-    for version, prompt in [("v1", SYSTEM_PROMPT_V1), ("v2", SYSTEM_PROMPT_V2)]:
-        if which not in ("both", version):
-            continue
-        print(f"\n=== Avaliando prompt {version} ===")
+    # A second mlflow.genai.evaluate() in the same process loses the
+    # eval-request-id -> trace mapping (MLflow 3.13 state bug), silently
+    # dropping every trace-based scorer. Run each version in a fresh
+    # process so both get the full scorer suite.
+    import subprocess
+    import sys
 
-        def predict_fn(question: str, _prompt=prompt) -> str:
-            try:
-                return run_agent(question, system_prompt=_prompt)
-            except Exception as exc:  # never crash the harness on one bad row
-                return f"[erro do agente] {exc}"
-
-        results[version] = mlflow.genai.evaluate(
-            data=data,
-            predict_fn=predict_fn,
-            scorers=ALL_SCORERS,
+    for version in ("v1", "v2"):
+        subprocess.run(
+            [sys.executable, __file__],
+            env={**os.environ, "EVAL_PROMPT": version},
+            check=True,
         )
-
-    print("\n=== Métricas ===")
-    for version, result in results.items():
-        print(f"\nPrompt {version}:")
-        for metric, value in sorted(result.metrics.items()):
-            print(f"  {metric}: {value}")
 
     print("\nNa UI: abra as runs de avaliação, compare v1 vs v2 lado a lado e")
     print("mostre o rationale de cada judge nas linhas que falharam.")

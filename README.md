@@ -19,11 +19,17 @@ databricks auth login --host https://fevm-demo-mlflow-ai.cloud.databricks.com --
 # 3. Config
 cp .env.example .env
 
-# 4. Recursos Databricks (schema UC, tabela de docs, Vector Search index) — ~5-10 min
+# 4. Recursos Databricks (schema UC tdc_demo no catálogo demo_mlflow_ai_catalog,
+#    tabela de docs, Vector Search index) — primeira execução leva ~20-30 min
+#    (provisionamento do endpoint de Vector Search)
 make setup
 
-# 5. Notebook de monitoring: importe notebooks/monitoring_setup.py no workspace e execute
-#    (registro de monitoring scorers só funciona de notebook — limitação atual)
+# 5. Notebook de monitoring (registro de monitoring scorers só funciona de notebook):
+databricks workspace import /Shared/tdc-floripa/monitoring_setup \
+  --file notebooks/monitoring_setup.py --language PYTHON --format SOURCE \
+  --overwrite --profile FEVM-MLFLOW
+databricks jobs submit --json '{"run_name":"tdc-monitoring-setup","tasks":[{"task_key":"monitor","notebook_task":{"notebook_path":"/Shared/tdc-floripa/monitoring_setup"}}]}' \
+  --profile FEVM-MLFLOW --no-wait
 
 # 6. IMPORTANTE no dia: rode `make traffic` em modo databricks ~30 min antes da palestra,
 #    para os assessments de monitoramento já estarem visíveis na hora da demo.
@@ -67,6 +73,8 @@ make prompts
 - No terminal: a mesma pergunta arriscada ("garante a aprovação do empréstimo?") com prompt v1 (promete!) vs v2 (compliance)
 - Na UI (aba Prompts): versões com commit message, diff entre v1 e v2, alias `production` apontando para v2 — deploy de prompt vira operação auditável, com rollback
 
+> Nota: no Databricks o Prompt Registry (UC) ainda é preview gated — se não estiver habilitado em Settings > Previews, o script usa fallback e o registry completo é demonstrado no modo local (OSS, sem gate).
+
 ### Bloco 5 — Evaluation Dataset governado
 ```bash
 make dataset
@@ -78,7 +86,8 @@ make dataset
 
 ### Bloco 6 — O leque de judges (coração da palestra)
 ```bash
-make evaluate          # EVAL_ROWS=4 make evaluate para ensaios rápidos
+make evaluate          # roda v1 e v2 (cada um em um subprocesso)
+# Variações: EVAL_ROWS=4 make evaluate (ensaio rápido) | EVAL_PROMPT=v2 make evaluate (uma versão)
 ```
 **Mostrar as 4 famílias:**
 1. **Pré-definidos:** Correctness, RelevanceToQuery, Safety + os de RAG (Groundedness/Relevance/Sufficiency, que leem o span RETRIEVER do trace)
@@ -86,6 +95,7 @@ make evaluate          # EVAL_ROWS=4 make evaluate para ensaios rápidos
 3. **Custom LLM judge** (`make_judge`): auditor de "resolução do cliente" com categorias próprias
 4. **Determinísticos** (`@scorer`): vazamento de PII/LGPD (regex), idioma, comportamento do agente (usou o retriever?), SLO de latência — exatos, baratos, auditáveis
 - Comparar **v1 vs v2** lado a lado na UI: a regressão de compliance é pega pelos judges → isso é um **quality gate** para CI/CD de prompts/agentes
+- Momento forte: abrir o **rationale** das falhas de `expectations_guidelines` — o judge explica, em texto, exatamente qual regra de compliance a resposta violou (ex.: faltou "rentabilidade passada não garante rentabilidade futura")
 
 ### Bloco 7 — Feedback humano
 ```bash
