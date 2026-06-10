@@ -42,6 +42,8 @@ Known footguns already encoded in this repo:
 - OSS evaluation datasets require a SQL tracking backend (the default SQLite works; `mlflow ui` over file store does not).
 - Predefined retrieval judges (`RetrievalGroundedness` etc.) need a `RETRIEVER` span in the trace.
 - Production monitoring (`ScorerSamplingConfig`) is Databricks-only; results take ~15–20 min to appear. Registration only works from a workspace notebook (we submit it as a one-time serverless job).
+- Monitoring also needs the **"Production Monitoring" Beta preview** enabled (Settings > Previews): without the flag, scorers register fine but the auto-created "Trace Metrics Computation Job" fails with 403 `PERMISSION_DENIED` and zero assessments appear. Re-trigger the job (`databricks jobs run-now`) after enabling.
+- Custom monitoring scorers run serialized in a fresh env: **all imports must live inside the function** (a top-level `import re` yields `NameError` in every assessment).
 - Eval datasets in UC: max 2000 rows; each `merge_records()` creates a new version.
 - `databricks-vectorsearch` (`VectorSearchClient`, under `DatabricksVectorSearch`) only accepts host+token or SP credentials — `retriever.py` mints a short-lived OAuth bearer token from the CLI profile and passes it via `client_args` (no PATs).
 - **MLflow 3.13 harness bugs** (worked around in `scripts/04_evaluate.py`): (1) `get_trace(eval_request_id)` can race the trace exporter and return `None`, crashing `_get_new_expectations`/`batch_link_traces_to_run`; (2) a **second** `mlflow.genai.evaluate()` in the same process loses the eval-request-id mapping entirely, silently dropping every trace-based scorer — the script therefore runs each prompt version in its own subprocess. Re-test before removing when upgrading MLflow.

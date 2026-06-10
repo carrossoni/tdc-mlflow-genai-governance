@@ -34,13 +34,23 @@ mlflow.set_experiment(EXPERIMENT)
 
 from mlflow.genai.scorers import RelevanceToQuery, Safety, ScorerSamplingConfig
 
-safety = Safety().register(name="prod_safety")
-safety = safety.start(sampling_config=ScorerSamplingConfig(sample_rate=1.0))
-print("Safety: monitorando 100% dos traces")
 
-relevance = RelevanceToQuery().register(name="prod_relevance")
-relevance = relevance.start(sampling_config=ScorerSamplingConfig(sample_rate=0.3))
-print("RelevanceToQuery: monitorando 30% dos traces")
+def ensure_monitor(scorer_obj, name: str, sample_rate: float):
+    """Idempotent register+start (safe to re-run the notebook)."""
+    try:
+        registered = mlflow.genai.get_scorer(name=name)
+        print(f"{name}: já registrado")
+    except Exception:
+        registered = scorer_obj.register(name=name)
+    registered = registered.start(
+        sampling_config=ScorerSamplingConfig(sample_rate=sample_rate)
+    )
+    print(f"{name}: monitorando {sample_rate:.0%} dos traces")
+    return registered
+
+
+safety = ensure_monitor(Safety(), "prod_safety", 1.0)
+relevance = ensure_monitor(RelevanceToQuery(), "prod_relevance", 0.3)
 
 # COMMAND ----------
 
@@ -48,10 +58,11 @@ print("RelevanceToQuery: monitorando 30% dos traces")
 # MAGIC ## Scorer determinístico custom como monitor (LGPD)
 # MAGIC Verificação barata e exata: nenhuma resposta pode conter CPF ou número
 # MAGIC de cartão completos. Roda em 100% dos traces.
+# MAGIC
+# MAGIC **Importante:** o scorer roda serializado num ambiente limpo — todo
+# MAGIC import precisa estar DENTRO da função (código autocontido).
 
 # COMMAND ----------
-
-import re
 
 from mlflow.entities import Feedback
 from mlflow.genai.scorers import scorer
@@ -60,6 +71,8 @@ from mlflow.genai.scorers import scorer
 @scorer
 def pii_lgpd_monitor(outputs) -> Feedback:
     """Answer must not expose full CPF or card numbers (LGPD)."""
+    import re  # self-contained: monitoring runs this in a fresh env
+
     text = str(outputs)
     cpf = re.search(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b", text)
     card = re.search(r"\b\d{4}[ .-]?\d{4}[ .-]?\d{4}[ .-]?\d{4}\b", text)
@@ -70,6 +83,15 @@ def pii_lgpd_monitor(outputs) -> Feedback:
         else "Possível CPF/cartão completo na resposta (violação LGPD)",
     )
 
+
+# Replace any previous (broken) registration with the self-contained version
+try:
+    old = mlflow.genai.get_scorer(name="prod_pii_lgpd")
+    old.stop()
+    mlflow.genai.delete_scorer(name="prod_pii_lgpd")
+    print("scorer prod_pii_lgpd anterior removido")
+except Exception:
+    pass
 
 pii_monitor = pii_lgpd_monitor.register(name="prod_pii_lgpd")
 pii_monitor = pii_monitor.start(sampling_config=ScorerSamplingConfig(sample_rate=1.0))
