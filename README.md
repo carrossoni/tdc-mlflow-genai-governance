@@ -20,19 +20,11 @@ databricks auth login --host https://fevm-demo-mlflow-ai.cloud.databricks.com --
 #    workspace — obrigatório porque os traces ficam em tabelas UC)
 cp .env.example .env
 
-# 4. Recursos Databricks (schema UC tdc_demo no catálogo demo_mlflow_ai_catalog,
-#    tabela de docs, Vector Search index) — primeira execução leva ~20-30 min
-#    (provisionamento do endpoint de Vector Search)
+# 4a. Cria catálogo e schema UC, tabela de docs, Vector Search index,
+#    experimento e monitoring scorers
 make setup
 
-# 5. Notebook de monitoring (registro de monitoring scorers só funciona de notebook):
-databricks workspace import /Shared/tdc-floripa/monitoring_setup \
-  --file notebooks/monitoring_setup.py --language PYTHON --format SOURCE \
-  --overwrite --profile FEVM-MLFLOW
-databricks jobs submit --json '{"run_name":"tdc-monitoring-setup","tasks":[{"task_key":"monitor","notebook_task":{"notebook_path":"/Shared/tdc-floripa/monitoring_setup"}}]}' \
-  --profile FEVM-MLFLOW --no-wait
-
-# 6. IMPORTANTE no dia: rode `make traffic` em modo databricks ~30 min antes da palestra,
+# 5. IMPORTANTE no dia: rode `make traffic` em modo databricks ~30 min antes da palestra,
 #    para os assessments de monitoramento já estarem visíveis na hora da demo.
 ```
 
@@ -87,7 +79,7 @@ make dataset
 ### Bloco 6 — O leque de judges (coração da palestra)
 ```bash
 make evaluate          # roda v1 e v2 (cada um em um subprocesso)
-# Variações: EVAL_ROWS=4 make evaluate (ensaio rápido) | EVAL_PROMPT=v2 make evaluate (uma versão)
+# Variação: EVAL_PROMPT=v2 make evaluate (roda uma única versão)
 ```
 **Mostrar as 4 famílias (17 scorers):**
 1. **Pré-definidos (10):** Correctness, RelevanceToQuery, Safety, Completeness, Fluency + RAG (RetrievalGroundedness/Relevance/Sufficiency, que leem o span RETRIEVER) + tool-calling (ToolCallCorrectness/ToolCallEfficiency, que auditam as decisões de ferramenta do agente no trace)
@@ -107,14 +99,24 @@ make labeling   # label schemas + labeling session + Review App
 - **Label schemas** customizados: categoria de resolução, nota de compliance (1–5) e resposta ideal (expectation)
 - **Review App** (URL impressa pelo script): especialista de negócio rotula traces reais **sem código**; cada label vira assessment no trace; "resposta_ideal" alimenta o dataset de avaliação — fecha o ciclo de melhoria contínua
 
-### Bloco 8 — Monitoramento de produção (Databricks)
+### Bloco 8 — Monitoramento de produção
 ```bash
+make monitoring        # registra e inicia os monitores (OSS ou Databricks)
 make traffic           # idealmente já rodado 30 min antes
 ```
+`make monitoring` (scripts/09_monitoring_setup.py) é dual-mode. No OSS o
+scheduler embutido do `mlflow server` executa os monitores (~1 min); como
+rodam server-side, o judge é servido via AI Gateway nativo (a cadeia
+secret→model_definition→endpoint é criada por `banco_agent.gateway_oss`).
+
 **Mostrar:** traces com tag `env=producao`; assessments automáticos aparecendo nos traces — os mesmos judges do desenvolvimento rodando sozinhos em produção, com amostragem para controlar custo:
 - `prod_safety` (pré-definido, 100%) · `prod_relevance` (pré-definido, 30%)
 - `prod_compliance` (Guidelines em PT, 50%) · `prod_resolucao` (custom LLM judge, 50%)
-- `prod_pii_lgpd` (determinístico/regex, 100%)
+
+> No OSS, judges `@scorer` (código custom, ex. o `prod_pii_lgpd` do notebook
+> Databricks) não podem ser registrados como monitores — só judges LLM
+> (built-in + `make_judge`). A checagem determinística de PII continua no
+> `scripts/04_evaluate.py`.
 
 ### Bloco 9 — Versionamento do app
 ```bash
@@ -133,9 +135,9 @@ make versions
 ## Estrutura
 
 ```
-src/banco_agent/    agente (config dual-mode, tools, retriever VS, prompts, loop)
-scripts/00..07      um script por bloco da palestra
-notebooks/          monitoring_setup.py (rodar no workspace)
+src/banco_agent/    agente (config dual-mode, tools, retriever VS, prompts, loop, gateway_oss)
+scripts/00..09      um script por bloco da palestra (09 = monitoring dual-mode)
+notebooks/          monitoring_setup.py (variante Databricks, com @scorer de PII)
 data/banco_docs/    políticas sintéticas do Banco Floripa (PT)
 ```
 

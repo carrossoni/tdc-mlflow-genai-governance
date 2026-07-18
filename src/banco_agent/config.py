@@ -66,3 +66,22 @@ def judge_model() -> str:
     if MODE == "databricks":
         return os.getenv("JUDGE_MODEL_DATABRICKS", "databricks")
     return os.getenv("JUDGE_MODEL_LOCAL", f"databricks:/{LLM_ENDPOINT}")
+
+
+# Native AI Gateway endpoint name backing the OSS monitoring judges. The chain
+# (secret -> model_definition -> endpoint) is built by banco_agent.gateway_oss.
+GATEWAY_JUDGE_ENDPOINT = os.getenv("GATEWAY_JUDGE_ENDPOINT", "judge")
+
+
+def monitor_judge_model() -> str:
+    """Model URI for judges registered as *automatic monitors*.
+
+    Monitors run inside the MLflow server process, which lacks the IDE's
+    Databricks OAuth session. On Databricks the managed backend runs the judge
+    natively; in local/OSS mode the judge must be a `gateway:/<endpoint>` model
+    (see banco_agent.gateway_oss.ensure_gateway_judge, which builds the chain
+    and returns this same URI).
+    """
+    if MODE == "databricks":
+        return os.getenv("JUDGE_MODEL_DATABRICKS", "databricks")
+    return f"gateway:/{GATEWAY_JUDGE_ENDPOINT}"
