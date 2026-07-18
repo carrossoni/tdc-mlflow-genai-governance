@@ -27,7 +27,7 @@ make setup
 
 Para OSS:
 - **Terminal A:** `make local-ui` (servidor MLflow OSS em http://localhost:5000)
-- **Terminal B:** roda os scripts da demo
+- **Terminal B:** roda os scripts do roteiro guiado.
 
 ---
 
