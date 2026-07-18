@@ -136,16 +136,6 @@ def main():
     print(f"Merging {len(RECORDS)} curated records ...")
     dataset.merge_records(RECORDS)
 
-    # Bonus: promote real traces (e.g. from script 01) into the dataset —
-    # this is how production failures become regression tests.
-    try:
-        traces = mlflow.search_traces(max_results=3)
-        if len(traces) > 0:
-            print(f"Merging {len(traces)} real traces into the dataset ...")
-            dataset.merge_records(traces)
-    except Exception as exc:
-        print(f"(skipping trace merge: {exc})")
-
     df = dataset.to_df()
     print(f"\nDataset '{DATASET_NAME}' now has {len(df)} records.")
     if config.MODE == "databricks":

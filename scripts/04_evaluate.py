@@ -12,7 +12,7 @@ Then runs the same evaluation against prompt V1 vs V2 — the compliance
 regression gets caught by the judges (a "compliance gate").
 
 Run:  uv run python scripts/04_evaluate.py
-Tip:  EVAL_PROMPT=v1 (default: both) and EVAL_ROWS=4 to speed up rehearsals.
+Tip:  EVAL_PROMPT=v1 (default: both) to run a single prompt version.
 """
 
 import os
@@ -221,39 +221,34 @@ ALL_SCORERS = (
 DATASET_NAME = config.EVAL_DATASET_UC if config.MODE == "databricks" else "banco_eval_dataset"
 
 
-def load_data():
-    rows = int(os.getenv("EVAL_ROWS", "0"))
-    dataset = mlflow.genai.datasets.get_dataset(name=DATASET_NAME)
-    df = dataset.to_df()
-    # Keep only curated records: trace-merged rows carry extra input keys
-    # (user_id, tags, ...) that don't match predict_fn(question) and would
-    # crash the harness; they also lack curated expectations.
-    df = df[
-        df["inputs"].apply(lambda i: isinstance(i, dict) and set(i) == {"question"})
-        & df["expectations"].apply(lambda e: isinstance(e, dict) and "expected_facts" in e)
-    ]
-    if rows:
-        df = df.head(rows)
-    print(f"Evaluating {len(df)} records from dataset '{DATASET_NAME}'")
-    return df
-
-
 def run_one(version: str):
     prompt = {"v1": SYSTEM_PROMPT_V1, "v2": SYSTEM_PROMPT_V2}[version]
     # Load via registry alias so every eval trace gets the exact prompt
     # version linked (mlflow.linkedPrompts); fall back to inline templates.
     alias = {"v1": "baseline", "v2": "production"}[version]
     prompt_uri = f"prompts:/{config.PROMPT_NAME}@{alias}"
-    data = load_data()
-    print(f"\n=== Avaliando prompt {version} ({prompt_uri}) ===")
+    # Pass the managed Evaluation Dataset straight to evaluate() so the run
+    # keeps its lineage to the dataset (UC table in databricks mode) instead
+    # of a throwaway "dataset" built from a DataFrame.
+    dataset = mlflow.genai.datasets.get_dataset(name=DATASET_NAME)
+    print(f"\n=== Avaliando prompt {version} ({prompt_uri}) — dataset '{DATASET_NAME}' ===")
 
-    def predict_fn(question: str, _prompt=prompt, _uri=prompt_uri) -> str:
+    # Capture `prompt`/`prompt_uri` from the closure (NOT as predict_fn args):
+    # @mlflow.trace records every *argument*, so if they were parameters they'd
+    # land in the trace inputs and differ between v1 and v2 — breaking the
+    # cross-prompt comparison, which lines runs up by input. With only
+    # `question` as an argument, both versions' traces share identical inputs
+    # and map to the same dataset record. We wrap the undecorated agent
+    # (run_agent.__wrapped__) so predict_fn is the single AGENT span; loading
+    # the prompt by uri inside it still links linkedPrompts.
+    @mlflow.trace(span_type=SpanType.AGENT, name="banco_floripa_agent")
+    def predict_fn(question: str) -> str:
         try:
-            return run_agent(question, system_prompt=_prompt, prompt_uri=_uri)
+            return run_agent.__wrapped__(question, system_prompt=prompt, prompt_uri=prompt_uri)
         except Exception as exc:  # never crash the harness on one bad row
             return f"[erro do agente] {exc}"
 
-    result = mlflow.genai.evaluate(data=data, predict_fn=predict_fn, scorers=ALL_SCORERS)
+    result = mlflow.genai.evaluate(data=dataset, predict_fn=predict_fn, scorers=ALL_SCORERS)
 
     print(f"\nPrompt {version}:")
     for metric, value in sorted(result.metrics.items()):

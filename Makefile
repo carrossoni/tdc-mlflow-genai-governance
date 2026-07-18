@@ -1,14 +1,16 @@
-.PHONY: install local-ui setup tracing prompts dataset evaluate feedback traffic versions labeling
+.PHONY: install local-ui setup tracing prompts dataset evaluate feedback traffic versions labeling monitoring
 
 install:
 	uv sync
 
-# Start the OSS MLflow tracking server (SQLite backend by default since 3.7)
+# Start the OSS MLflow tracking server (SQLite backend by default since 3.7).
 local-ui:
 	uv run mlflow server --host 127.0.0.1 --port 5000
 
 setup:
 	uv run python scripts/00_setup_databricks.py
+	uv run python scripts/00_setup_uc_experiment.py
+	uv run python scripts/00_monitoring_setup.py
 
 tracing:
 	uv run python scripts/01_tracing.py

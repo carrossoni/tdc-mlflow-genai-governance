@@ -9,14 +9,17 @@ under demo_mlflow_ai_catalog.tdc_demo). Unlocks the Overview dashboards
 After running this, re-run the demo pipeline (01..08 + monitoring notebook).
 """
 
+import os
+
 import mlflow
 from mlflow.entities.trace_location import UnityCatalog
+from mlflow.tracing import set_databricks_monitoring_sql_warehouse_id
 
 from banco_agent import config
 
 assert config.MODE == "databricks", "Run with MLFLOW_MODE=databricks"
 
-EXPERIMENT = "/Shared/tdc-floripa-governanca"
+EXPERIMENT = os.getenv("MLFLOW_EXPERIMENT_DATABRICKS", "/Shared/tdc-floripa-governanca")
 
 mlflow.set_tracking_uri(f"databricks://{config.PROFILE}")
 client = mlflow.MlflowClient()
@@ -39,15 +42,18 @@ experiment = mlflow.set_experiment(
 print(f"New UC-backed experiment: {experiment.experiment_id}")
 print(f"Trace tables: {config.UC_CATALOG}.{config.UC_SCHEMA}.governanca_otel_*")
 
-# The monitoring metrics job needs a SQL warehouse to query UC-stored traces
+# Production Monitoring: the monitoring metrics job needs a SQL warehouse to
+# query the UC-stored traces
 warehouse_id = (config.REPO_ROOT / ".env").read_text().split(
     "MLFLOW_TRACING_SQL_WAREHOUSE_ID="
 )[-1].splitlines()[0].strip()
 if warehouse_id and "<" not in warehouse_id:
-    client.set_experiment_tag(
-        experiment.experiment_id, "mlflow.monitoring.sqlWarehouseId", warehouse_id
+    # Set the SQL warehouse ID for monitoring
+    set_databricks_monitoring_sql_warehouse_id(
+        sql_warehouse_id=warehouse_id,
+        experiment_id=experiment.experiment_id,  # Optional, uses active experiment if not specified
     )
-    print(f"Monitoring SQL warehouse tag set: {warehouse_id}")
+    print(f"Production Monitoring enabled (warehouse {warehouse_id})")
 else:
-    print("WARNING: set MLFLOW_TRACING_SQL_WAREHOUSE_ID in .env and tag the "
-          "experiment with mlflow.monitoring.sqlWarehouseId, or monitoring will fail.")
+    print("WARNING: set MLFLOW_TRACING_SQL_WAREHOUSE_ID in .env and re-run to "
+          "enable Production Monitoring, or monitoring will fail.")
