@@ -7,20 +7,20 @@ Demo: um agente de atendimento do fictício **Banco Floripa** (LangChain + tools
 
 ---
 
-## Setup (antes da palestra)
+## Setup
 
 ```bash
 # 1. Dependências
 uv sync
 
 # 2. Credenciais (OAuth via browser, uma vez)
-databricks auth login --host https://fevm-demo-mlflow-ai.cloud.databricks.com --profile FEVM-MLFLOW
+databricks auth login --host <url> --profile <nome>
 
 # 3. Config (preencha MLFLOW_TRACING_SQL_WAREHOUSE_ID com um warehouse do
 #    workspace — obrigatório porque os traces ficam em tabelas UC)
 cp .env.example .env
 
-# 4a. Cria catálogo e schema UC, tabela de docs, Vector Search index,
+# 4. Cria catálogo e schema UC, tabela de docs, Vector Search index,
 #    experimento e monitoring scorers
 make setup
 
@@ -36,7 +36,7 @@ Dois navegadores/abas: UI local (`localhost:5000`) e workspace Databricks (exper
 
 ---
 
-## Roteiro da demo
+## Roteiro guiado
 
 ### Bloco 1 — O problema (slides)
 GenAI sem governança = caixa preta: ninguém sabe qual prompt/modelo/código gerou qual resposta, não há métrica de qualidade, nem trilha de auditoria. LGPD, BACEN e o AI Act cobram exatamente isso.
