@@ -35,7 +35,7 @@ Para OSS:
 
 GenAI sem governança = caixa fechada: ninguém sabe qual prompt/modelo/código gerou qual resposta, não há métrica de qualidade, nem trilha de auditoria. LGPD, BACEN e o AI Act cobram exatamente isso.
 
-### 1. Tracing (rastreabilidade total)
+### 1. Tracing
 ```bash
 make tracing
 ```
